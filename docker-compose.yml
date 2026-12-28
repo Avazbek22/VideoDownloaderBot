@@ -20,6 +20,11 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=256m,mode=1777
+    # The entrypoint starts as root only to add EGRESS_DELAY_MS to the
+    # container's own network interface, then drops to UID/GID 10001.
+    user: "0:0"
+    cap_add:
+      - NET_ADMIN
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s

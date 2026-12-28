@@ -14,7 +14,7 @@ WORKDIR /app
 
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates curl ffmpeg xz-utils; \
+    apt-get install -y --no-install-recommends ca-certificates curl ffmpeg iproute2 xz-utils; \
     case "$(dpkg --print-architecture)" in \
       amd64) node_arch='x64' ;; \
       arm64) node_arch='arm64' ;; \

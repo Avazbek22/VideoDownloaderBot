@@ -2,6 +2,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -68,3 +70,61 @@ def test_installer_preserves_existing_environment_and_uses_main() -> None:
     assert "docker info" in installer
     assert "release_commit" in installer
     assert "yt-dlp-update" in installer
+
+
+def _run_entrypoint(tmp_path: Path, *, uid: int = 0, tc_exit: int = 0, **env: str) -> tuple[list[str], str]:
+    calls = tmp_path / "calls"
+    calls.write_text("", encoding="utf-8")
+    stubs = {
+        "tc": f'echo "tc $*" >> "{calls}"; exit {tc_exit}',
+        "chown": "exit 0",
+        "id": f"echo {uid}",
+        "gosu": 'shift; exec "$@"',
+        "setpriv": 'while [ "${1#--}" != "$1" ]; do shift; done; exec "$@"',
+        "bot-command": f'echo "bot $*" >> "{calls}"',
+    }
+    for name, body in stubs.items():
+        stub = tmp_path / name
+        stub.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        stub.chmod(0o755)
+    result = subprocess.run(
+        ["/bin/sh", str(ROOT / "scripts/docker-entrypoint.sh"), "bot-command", "start"],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", **env},
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    )
+    return calls.read_text(encoding="utf-8").splitlines(), result.stderr
+
+
+def test_compose_lets_the_entrypoint_configure_the_container_network() -> None:
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+
+    assert "cap_add:\n      - NET_ADMIN\n" in compose
+    assert "iproute2" in dockerfile
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the entrypoint runs only in a Linux container")
+def test_entrypoint_delays_packets_and_starts_the_bot_whatever_happens(tmp_path: Path) -> None:
+    delay = "tc qdisc replace dev eth0 root netem delay {}ms limit 10000"
+
+    calls, errors = _run_entrypoint(tmp_path)
+    assert calls == [delay.format(8), "bot start"]
+    assert "delayed by 8 ms" in errors
+    assert _run_entrypoint(tmp_path, EGRESS_DELAY_MS="20")[0] == [delay.format(20), "bot start"]
+    assert _run_entrypoint(tmp_path, EGRESS_DELAY_MS="0")[0] == ["bot start"]
+
+    calls, errors = _run_entrypoint(tmp_path, EGRESS_DELAY_MS="8ms; reboot")
+    assert calls == ["bot start"]
+    assert "invalid EGRESS_DELAY_MS" in errors
+
+    calls, errors = _run_entrypoint(tmp_path, tc_exit=2)
+    assert calls == [delay.format(8), "bot start"]
+    assert "cannot delay" in errors
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the entrypoint runs only in a Linux container")
+def test_entrypoint_leaves_an_unprivileged_container_alone(tmp_path: Path) -> None:
+    assert _run_entrypoint(tmp_path, uid=10001) == (["bot start"], "")

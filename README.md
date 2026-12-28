@@ -224,6 +224,7 @@ Operational settings are read through the validated `Settings` dataclass:
 * `JOB_TIMEOUT_SECONDS` — whole-job deadline; default `900`
 * `PENDING_TTL_SECONDS` — button request lifetime; default `600`
 * `YTDLP_CONCURRENT_FRAGMENTS` — segmented download concurrency; default `4`
+* `EGRESS_DELAY_MS` — delay added to the container's outgoing packets so that YouTube does not take the server for a bot; default `8`, `0` disables it
 * `YTDLP_JS_RUNTIMES` — yt-dlp JavaScript runtimes; default `node`
 * `YTDLP_REMOTE_COMPONENTS` — optional yt-dlp remote components; empty disables them
 * `YTDLP_YOUTUBE_PLAYER_CLIENTS` — ordered metadata fallback clients; default `default,android,ios`
@@ -267,7 +268,7 @@ python -u main.py
 
 ### Manual Docker start
 
-The image runs as UID/GID `10001`, so prepare the two writable bind mounts before starting it:
+The bot runs as UID/GID `10001`, so prepare the two writable bind mounts before starting it:
 
 ```bash
 cp .env-example .env
